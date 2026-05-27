@@ -32,7 +32,7 @@ jobs:
 
     - name: Ruff linting
       run: |
-        ruff check src/amatix tests/
+        ruff check src/amatix/ tests/
 
     - name: Black formatting check
       run: |

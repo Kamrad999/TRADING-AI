@@ -75,9 +75,9 @@ class PositionSizeRule(BaseRiskRule):
                 symbol=order.symbol,
             )
         
-        # Check max percentage of portfolio
-        portfolio_value = portfolio.get("total_value", Decimal("0"))
-        if portfolio_value > 0:
+        # Check max percentage of portfolio only when portfolio value is known.
+        portfolio_value = portfolio.get("total_value")
+        if portfolio_value is not None and portfolio_value > 0:
             position_pct = notional / portfolio_value
             if position_pct > Decimal(str(self._config.max_position_pct)):
                 return RiskViolation(

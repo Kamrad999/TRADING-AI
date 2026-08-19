@@ -12,7 +12,7 @@ from enum import Enum, auto
 from typing import Any, Dict, List, Optional
 from uuid import UUID, uuid4
 
-import whenever
+from amatix.core.time_utils import utc_now
 
 
 class EventType(Enum):
@@ -55,6 +55,7 @@ class EventType(Enum):
     ORDER_CANCELLED = auto()
     POSITION_OPENED = auto()
     POSITION_CLOSED = auto()
+    POSITION_UPDATED = auto()
     
     # Portfolio events
     PORTFOLIO_UPDATED = auto()
@@ -95,7 +96,7 @@ class EventContext:
     trace_id: UUID
     parent_id: Optional[UUID] = None
     source_component: str = "unknown"
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     correlation_id: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
     

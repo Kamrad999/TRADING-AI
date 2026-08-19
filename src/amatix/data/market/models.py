@@ -12,7 +12,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import List, Optional, Dict, Any
 
-import whenever
+from amatix.core.time_utils import utc_now
 
 
 class TradeSide(Enum):

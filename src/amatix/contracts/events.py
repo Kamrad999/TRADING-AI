@@ -16,7 +16,7 @@ from enum import Enum, auto
 from typing import Dict, List, Optional
 from uuid import UUID, uuid4
 
-import whenever
+from amatix.core.time_utils import utc_now
 
 from amatix.data.market.models import OHLCV, Quote, Symbol, Tick, Trade
 from amatix.signals.models import Signal, SignalDirection, SignalStrength
@@ -47,7 +47,7 @@ class EventMetadata:
     ) -> EventMetadata:
         return cls(
             event_id=uuid4(),
-            timestamp=whenever.now().py_datetime(),
+            timestamp=utc_now(),
             source=source,
             version=version,
             trace_id=trace_id or uuid4(),
@@ -164,7 +164,7 @@ class OrderSubmittedEvent:
     order_type: str  # "market", "limit", "stop"
     limit_price: Optional[Decimal] = None
     stop_price: Optional[Decimal] = None
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("oms"))
     
     def validate(self) -> None:
@@ -181,7 +181,7 @@ class OrderAcceptedEvent:
     """Order accepted by broker."""
     order_id: str
     broker_order_id: str
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("oms"))
 
 
@@ -190,7 +190,7 @@ class OrderRejectedEvent:
     """Order rejected."""
     order_id: str
     reason: str
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("oms"))
 
 
@@ -203,7 +203,7 @@ class OrderFilledEvent:
     filled_price: Decimal
     commission: Decimal
     remaining_quantity: Decimal
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("oms"))
     
     @property
@@ -224,7 +224,7 @@ class OrderCancelledEvent:
     """Order cancelled."""
     order_id: str
     reason: str
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("oms"))
 
 
@@ -232,7 +232,7 @@ class OrderCancelledEvent:
 class OrderExpiredEvent:
     """Order expired."""
     order_id: str
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("oms"))
 
 
@@ -250,7 +250,7 @@ class SignalGeneratedEvent:
     confidence: float  # 0.0 to 1.0
     source: str  # "momentum", "news", "ml"
     metadata: Dict[str, str] = field(default_factory=dict)
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     event_metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("signals"))
     
     def validate(self) -> None:
@@ -267,7 +267,7 @@ class SignalExpiredEvent:
     """Signal expired."""
     signal_id: str
     reason: str
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("signals"))
 
 
@@ -276,7 +276,7 @@ class SignalValidatedEvent:
     """Signal passed validation."""
     signal_id: str
     validated_by: str
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("signals"))
 
 
@@ -292,7 +292,7 @@ class RiskAssessmentEvent:
     risk_score: float  # 0.0 to 1.0
     rules_checked: List[str]
     violations: List[str]
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("risk"))
     
     def validate(self) -> None:
@@ -307,7 +307,7 @@ class RiskLimitBreachedEvent:
     current_value: Decimal
     limit_value: Decimal
     severity: str  # "warning", "critical"
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("risk"))
 
 
@@ -317,7 +317,7 @@ class KillSwitchTriggeredEvent:
     reason: str
     triggered_by: str
     level: str  # "soft", "hard", "emergency"
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("risk"))
 
 
@@ -332,7 +332,7 @@ class PositionOpenedEvent:
     side: str  # "long" or "short"
     quantity: Decimal
     entry_price: Decimal
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("portfolio"))
 
 
@@ -343,7 +343,7 @@ class PositionUpdatedEvent:
     quantity: Decimal
     avg_price: Decimal
     unrealized_pnl: Decimal
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("portfolio"))
 
 
@@ -354,7 +354,7 @@ class PositionClosedEvent:
     exit_price: Decimal
     realized_pnl: Decimal
     exit_reason: str  # "signal", "stop_loss", "take_profit", "manual"
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("portfolio"))
 
 
@@ -368,7 +368,7 @@ class PortfolioUpdatedEvent:
     open_positions: int
     unrealized_pnl: Decimal
     realized_pnl: Decimal
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("portfolio"))
 
 
@@ -382,7 +382,7 @@ class SystemStartedEvent:
     version: str
     environment: str
     config_hash: str
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("system"))
 
 
@@ -391,7 +391,7 @@ class SystemStoppedEvent:
     """System stopped."""
     reason: str
     uptime_seconds: float
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("system"))
 
 
@@ -401,7 +401,7 @@ class ConfigurationChangedEvent:
     changed_keys: List[str]
     old_hash: str
     new_hash: str
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("system"))
 
 
@@ -412,5 +412,5 @@ class ErrorEvent:
     message: str
     component: str
     recoverable: bool
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
     metadata: EventMetadata = field(default_factory=lambda: EventMetadata.create("system"))

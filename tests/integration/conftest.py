@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 
-from amatix.core.event_bus import EventBus
+from amatix.core.event_bus_v2 import HardenedEventBusV2
 from amatix.core.event_models import Event, EventType
 from amatix.execution.oms.order_manager_hardened import HardenedOrderManager
 from amatix.risk.engine import RiskEngine
@@ -158,11 +158,12 @@ def deterministic_seed():
 
 
 @pytest_asyncio.fixture
-async def event_bus() -> AsyncGenerator[EventBus, None]:
+async def event_bus() -> AsyncGenerator[HardenedEventBusV2, None]:
     """Create isolated event bus for testing."""
-    bus = EventBus(enable_journaling=True)
+    bus = HardenedEventBusV2(enable_journaling=True)
+    await bus.start()
     yield bus
-    await bus.close()
+    await bus.stop()
 
 
 @pytest_asyncio.fixture
@@ -224,7 +225,7 @@ async def integrated_system(event_bus, order_manager, fake_broker):
 class EventCollector:
     """Collect and inspect events during testing."""
 
-    def __init__(self, event_bus: EventBus) -> None:
+    def __init__(self, event_bus: HardenedEventBusV2) -> None:
         self.events: list[Event] = []
         self._handlers = []
 

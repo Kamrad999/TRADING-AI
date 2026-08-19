@@ -52,9 +52,14 @@ class DrawdownRule(BaseRiskRule):
         market: Dict[str, Any],
     ) -> Optional[RiskViolation]:
         """Evaluate drawdown constraints."""
-        # Get drawdown metrics
-        current_drawdown = portfolio.get("current_drawdown", 0.0)
-        daily_drawdown = portfolio.get("daily_drawdown", 0.0)
+        # Get drawdown metrics only when concrete drawdown data exists.
+        current_drawdown = portfolio.get("current_drawdown")
+        daily_drawdown = portfolio.get("daily_drawdown")
+        if current_drawdown is None and daily_drawdown is None:
+            return None
+
+        current_drawdown = current_drawdown or 0.0
+        daily_drawdown = daily_drawdown or 0.0
         
         # Check daily drawdown limit
         if daily_drawdown > self._config.max_daily_drawdown:

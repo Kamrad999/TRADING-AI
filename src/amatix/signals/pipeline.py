@@ -17,6 +17,7 @@ from uuid import UUID
 from amatix.core.event_bus_v2 import HardenedEventBusV2
 from amatix.core.event_models import EventPriority, EventType
 from amatix.core.observability import get_logger, get_metrics, timed
+from amatix.data.market.models import Symbol
 from amatix.interfaces import SignalEngine as ISignalEngine
 from amatix.signals.models import Signal, SignalBatch, SignalFilterConfig
 
@@ -82,6 +83,26 @@ class SignalPipeline:
         # Metrics
         self._processed_count = 0
         self._filtered_count = 0
+
+        self._setup_event_handlers()
+
+    def _setup_event_handlers(self) -> None:
+        """Subscribe the pipeline to market-data events so it reacts automatically."""
+
+        @self._event_bus.on(EventType.MARKET_DATA_RECEIVED)
+        async def on_market_data(event: Any) -> None:
+            payload = dict(event.payload or {})
+            symbol = payload.get("symbol")
+            if isinstance(symbol, str):
+                symbol = Symbol(base=symbol, exchange="NASDAQ")
+
+            context = {
+                "symbol": symbol,
+                "price": payload.get("price"),
+                "bars": payload.get("bars", []),
+                "timestamp": payload.get("timestamp"),
+            }
+            await self.process(context)
     
     def register_engine(self, engine: ISignalEngine) -> None:
         """Register a signal engine.

@@ -18,7 +18,7 @@ from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 from uuid import UUID, uuid4
 
-import whenever
+from amatix.core.time_utils import utc_now
 
 if TYPE_CHECKING:
     from amatix.core.event_bus_v2 import HardenedEventBusV2
@@ -55,7 +55,7 @@ class ReconciliationReport:
 
     discrepancies: list[dict[str, Any]]
     orphaned_orders: list[UUID]
-    timestamp: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    timestamp: datetime = field(default_factory=lambda: utc_now())
 
     @property
     def is_clean(self) -> bool:
@@ -124,7 +124,7 @@ class HardenedOrderEntry:
 
         # State machine
         self.state = OrderState.CREATED
-        self.state_history: list[tuple] = [(self.state, {}, whenever.now().py_datetime())]
+        self.state_history: list[tuple] = [(self.state, {}, utc_now())]
 
         # Fill tracking with deduplication
         self.filled_quantity = Decimal("0")
@@ -134,7 +134,7 @@ class HardenedOrderEntry:
         self.processed_execution_ids: set[str] = set()  # DEDUPLICATION
 
         # Metadata
-        self.created_at = whenever.now().py_datetime()
+        self.created_at = utc_now()
         self.updated_at = self.created_at
         self.submitted_at: datetime | None = None
         self.acknowledged_at: datetime | None = None
@@ -193,7 +193,7 @@ class HardenedOrderEntry:
 
         old_state = self.state
         self.state = new_state
-        self.updated_at = whenever.now().py_datetime()
+        self.updated_at = utc_now()
 
         self.state_history.append((new_state, metadata or {}, self.updated_at))
 
@@ -231,26 +231,34 @@ class HardenedOrderEntry:
         self.filled_quantity += fill.filled_quantity
         self.total_commission += fill.commission
         self.fills.append(fill)
-        self.updated_at = whenever.now().py_datetime()
+        self.updated_at = utc_now()
 
-        # Auto-transition to PARTIALLY_FILLED or FILLED
+        # Auto-transition to PARTIALLY_FILLED or FILLED with valid lifecycle
         if self.is_filled:
-            if self.state != OrderState.FILLED:
+            if self.state == OrderState.CREATED:
+                self.transition(OrderState.SUBMITTED, {"fill_count": len(self.fills)})
+                self.transition(OrderState.ACKNOWLEDGED, {"fill_count": len(self.fills)})
+                self.transition(OrderState.FILLED, {"fill_count": len(self.fills)})
+            elif self.state == OrderState.SUBMITTED:
+                self.transition(OrderState.ACKNOWLEDGED, {"fill_count": len(self.fills)})
+                self.transition(OrderState.FILLED, {"fill_count": len(self.fills)})
+            elif self.state == OrderState.ACKNOWLEDGED:
+                self.transition(OrderState.FILLED, {"fill_count": len(self.fills)})
+            elif self.state == OrderState.PARTIALLY_FILLED:
                 self.transition(OrderState.FILLED, {"fill_count": len(self.fills)})
         else:
             if self.state in {OrderState.CREATED, OrderState.SUBMITTED, OrderState.ACKNOWLEDGED}:
-                # Note: Would need PARTIALLY_FILLED state in OrderState enum
-                pass
+                self.transition(OrderState.PARTIALLY_FILLED, {"fill_count": len(self.fills)})
 
     def mark_submitted(self, broker_order_id: str) -> None:
         """Mark order as submitted."""
         self.broker_order_id = broker_order_id
-        self.submitted_at = whenever.now().py_datetime()
+        self.submitted_at = utc_now()
         self.transition(OrderState.SUBMITTED, {"broker_order_id": broker_order_id})
 
     def mark_acknowledged(self) -> None:
         """Mark order as acknowledged by broker."""
-        self.acknowledged_at = whenever.now().py_datetime()
+        self.acknowledged_at = utc_now()
         self.transition(OrderState.ACKNOWLEDGED)
 
     def is_orphaned(self, threshold_seconds: float = 60.0) -> bool:
@@ -261,7 +269,7 @@ class HardenedOrderEntry:
         if not self.submitted_at:
             return False
 
-        elapsed = (whenever.now().py_datetime() - self.submitted_at).total_seconds()
+        elapsed = (utc_now() - self.submitted_at).total_seconds()
         return elapsed > threshold_seconds
 
     def to_dict(self) -> dict[str, Any]:
@@ -473,7 +481,7 @@ class HardenedOrderManager:
                 filled_quantity=filled_quantity,
                 filled_price=filled_price,
                 commission=commission,
-                timestamp=whenever.now().py_datetime(),
+                timestamp=utc_now(),
             )
 
             # Validate and add
@@ -609,7 +617,7 @@ class HardenedOrderManager:
                                     "oms_state": entry.state.name,
                                     "broker_state": broker_status,
                                     "orphaned_for_seconds": (
-                                        whenever.now().py_datetime() - entry.submitted_at
+                                        utc_now() - entry.submitted_at
                                     ).total_seconds()
                                     if entry.submitted_at
                                     else None,
@@ -637,7 +645,7 @@ class HardenedOrderManager:
                 orphaned=len(orphaned),
             )
 
-        self._last_reconcile = whenever.now().py_datetime()
+        self._last_reconcile = utc_now()
         self._orphaned_detected += len(orphaned)
 
         return report

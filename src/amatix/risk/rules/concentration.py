@@ -60,6 +60,10 @@ class ConcentrationRule(BaseRiskRule):
         price = market.get("price", Decimal("0"))
         if price == 0:
             return None
+
+        portfolio_value = portfolio.get("total_value")
+        if portfolio_value is None or portfolio_value <= 0:
+            return None
         
         # Calculate position value after order
         order_value = abs(order.quantity) * price
@@ -72,7 +76,6 @@ class ConcentrationRule(BaseRiskRule):
         current_sector_value = sector_exposure.get(sector, Decimal("0"))
         new_sector_value = current_sector_value + order_value
         
-        portfolio_value = portfolio.get("total_value", Decimal("1"))
         new_sector_pct = new_sector_value / portfolio_value if portfolio_value > 0 else Decimal("0")
         
         if new_sector_pct > Decimal(str(self._config.max_sector_exposure)):
@@ -89,14 +92,15 @@ class ConcentrationRule(BaseRiskRule):
         # Check symbol count per sector
         sector_symbols = portfolio.get("sector_symbols", {}).get(sector, [])
         symbol_key = order.symbol.canonical if hasattr(order.symbol, 'canonical') else str(order.symbol)
+        max_symbols_per_sector = getattr(self._config, "max_symbols_per_sector", 10)
         
-        if symbol_key not in sector_symbols and len(sector_symbols) >= self._config.max_symbols_per_sector:
+        if symbol_key not in sector_symbols and len(sector_symbols) >= max_symbols_per_sector:
             return RiskViolation(
                 rule_name=self.name,
                 severity=RiskSeverity.INFO,
-                message=f"Sector {sector} already has {len(sector_symbols)} symbols (max: {self._config.max_symbols_per_sector})",
+                message=f"Sector {sector} already has {len(sector_symbols)} symbols (max: {max_symbols_per_sector})",
                 current_value=len(sector_symbols),
-                limit_value=self._config.max_symbols_per_sector,
+                limit_value=max_symbols_per_sector,
                 symbol=order.symbol,
                 metadata={"sector": sector},
             )

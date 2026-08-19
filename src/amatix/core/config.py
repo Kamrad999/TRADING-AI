@@ -10,12 +10,13 @@ Uses Pydantic Settings for environment-based configuration with:
 
 from __future__ import annotations
 
+from decimal import Decimal
 from enum import Enum
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,61 +36,128 @@ class LogFormat(Enum):
 
 
 class RiskConfig(BaseSettings):
-    """Risk management configuration."""
-    
+    """Canonical risk management configuration for the trading stack."""
+
     model_config = SettingsConfigDict(env_prefix="AMATIX_RISK_")
-    
-    max_portfolio_exposure: float = Field(
+
+    max_position_size: Decimal = Field(
+        default=Decimal("100000"),
+        ge=0,
+        description="Maximum dollar notional per position",
+    )
+    max_position_pct: float = Field(
+        default=0.20,
+        ge=0.0,
+        le=1.0,
+        description="Maximum position size as a fraction of portfolio value",
+    )
+    max_open_positions: int = Field(
+        default=20,
+        ge=1,
+        description="Maximum number of concurrent positions",
+    )
+    max_gross_exposure: float = Field(
+        default=2.0,
+        ge=0.0,
+        description="Maximum gross exposure as a multiple of portfolio value",
+    )
+    max_net_exposure: float = Field(
+        default=1.0,
+        ge=0.0,
+        description="Maximum net exposure as a multiple of portfolio value",
+    )
+    max_leverage: float = Field(
+        default=2.0,
+        ge=0.0,
+        description="Maximum leverage ratio",
+    )
+    max_sector_exposure: float = Field(
         default=0.40,
         ge=0.0,
         le=1.0,
-        description="Maximum portfolio exposure as fraction of capital",
+        description="Maximum exposure per sector",
+    )
+    max_symbols_per_sector: int = Field(
+        default=10,
+        ge=1,
+        description="Maximum number of symbols per sector",
     )
     max_daily_drawdown: float = Field(
-        default=0.025,
+        default=0.03,
         ge=0.0,
         le=1.0,
         description="Maximum daily drawdown before kill switch",
     )
-    max_risk_per_trade: float = Field(
-        default=0.02,
-        ge=0.0,
-        le=1.0,
-        description="Maximum risk per trade as fraction of capital",
-    )
-    max_open_positions: int = Field(
-        default=5,
-        ge=1,
-        description="Maximum number of concurrent positions",
-    )
-    max_ticker_exposure: float = Field(
+    max_total_drawdown: float = Field(
         default=0.10,
         ge=0.0,
         le=1.0,
-        description="Maximum exposure to single ticker",
+        description="Maximum total drawdown before kill switch",
     )
-    kill_switch_enabled: bool = Field(
+    max_volatility: float = Field(
+        default=0.50,
+        ge=0.0,
+        le=1.0,
+        description="Maximum acceptable volatility",
+    )
+    volatility_scaling: bool = Field(
         default=True,
-        description="Enable automatic kill switch on risk limits",
+        description="Enable volatility-based scaling",
+    )
+    kill_switch_drawdown: float = Field(
+        default=0.15,
+        ge=0.0,
+        le=1.0,
+        description="Drawdown level that triggers the kill switch",
+    )
+    circuit_breaker_enabled: bool = Field(
+        default=True,
+        description="Enable the circuit breaker",
+    )
+    market_hours_only: bool = Field(
+        default=True,
+        description="Restrict trading to market hours",
+    )
+    macro_event_freeze: bool = Field(
+        default=True,
+        description="Freeze trading during macro events",
     )
     paper_mode: bool = Field(
         default=True,
-        description="Run in paper trading mode (no real orders)",
+        description="Run in paper trading mode",
     )
-    
+    max_spread_bps: float = Field(
+        default=50.0,
+        ge=0,
+        description="Maximum acceptable spread in basis points",
+    )
+    min_liquidity: Decimal = Field(
+        default=Decimal("100000"),
+        ge=0,
+        description="Minimum daily liquidity notional",
+    )
+
     @model_validator(mode="after")
     def validate_risk_limits(self) -> RiskConfig:
         """Ensure risk limits are internally consistent."""
-        if self.max_risk_per_trade > self.max_portfolio_exposure:
-            raise ValueError("max_risk_per_trade cannot exceed max_portfolio_exposure")
+        if self.max_position_pct <= 0:
+            raise ValueError("max_position_pct must be positive")
+        if self.max_daily_drawdown > self.max_total_drawdown:
+            raise ValueError("max_daily_drawdown cannot exceed max_total_drawdown")
         return self
 
 
 class ExecutionConfig(BaseSettings):
     """Order execution configuration."""
-    
-    model_config = SettingsConfigDict(env_prefix="AMATIX_EXEC_")
-    
+
+    model_config = SettingsConfigDict(
+        env_prefix="AMATIX_EXEC_",
+        env_file=Path(__file__).resolve().parents[3] / ".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
     default_broker: str = Field(default="paper")
     valid_brokers: Set[str] = Field(default={"paper", "alpaca", "ibkr", "binance"})
     max_slippage_bps: float = Field(default=10.0, ge=0)
@@ -97,12 +165,20 @@ class ExecutionConfig(BaseSettings):
     order_timeout_seconds: int = Field(default=30, ge=1)
     max_order_retries: int = Field(default=3, ge=0)
     enable_smart_routing: bool = Field(default=False)
+    alpaca_api_key: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("alpaca_api_key", "ALPACA_API_KEY"),
+    )
+    alpaca_secret_key: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("alpaca_secret_key", "ALPACA_SECRET_KEY"),
+    )
     
     @field_validator("default_broker")
     @classmethod
     def validate_broker(cls, v: str, info) -> str:
         """Ensure default broker is in valid set."""
-        valid = info.data.get("valid_brokers", set())
+        valid = {"paper", "alpaca", "ibkr", "binance"}
         if v not in valid:
             raise ValueError(f"Invalid broker: {v}. Must be one of: {valid}")
         return v
@@ -210,7 +286,7 @@ class Settings(BaseSettings):
     """
     
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=Path(__file__).resolve().parents[3] / ".env",
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",  # Allow extra fields for forward compatibility

@@ -65,8 +65,8 @@ class AlpacaDataProvider(BaseDataProvider):
     # API endpoints
     BASE_URL_PROD = "https://data.alpaca.markets"
     BASE_URL_PAPER = "https://data.sandbox.alpaca.markets"
-    WS_URL_PROD = "wss://stream.data.alpaca.markets"
-    WS_URL_PAPER = "wss://stream.data.sandbox.alpaca.markets"
+    WS_URL_PROD = "wss://stream.data.alpaca.markets/v2/iex"
+    WS_URL_PAPER = "wss://stream.data.sandbox.alpaca.markets/v2/iex"
     
     def __init__(
         self,
@@ -83,8 +83,8 @@ class AlpacaDataProvider(BaseDataProvider):
         if config is None:
             settings = get_settings()
             config = ProviderConfig(
-                api_key=settings.execution.alpaca_api_key if hasattr(settings, 'execution') else None,
-                api_secret=settings.execution.alpaca_secret_key if hasattr(settings, 'execution') else None,
+                api_key=getattr(getattr(settings, "execution", None), "alpaca_api_key", None),
+                api_secret=getattr(getattr(settings, "execution", None), "alpaca_secret_key", None),
             )
         
         super().__init__(config, event_bus)

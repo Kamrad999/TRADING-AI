@@ -55,7 +55,9 @@ class ExposureRule(BaseRiskRule):
         # Get current exposures
         long_exposure = portfolio.get("long_exposure", Decimal("0"))
         short_exposure = portfolio.get("short_exposure", Decimal("0"))
-        portfolio_value = portfolio.get("total_value", Decimal("1"))
+        portfolio_value = portfolio.get("total_value")
+        if portfolio_value is None or portfolio_value <= 0:
+            return None
         
         # Calculate new exposure from this order
         price = market.get("price", Decimal("0"))

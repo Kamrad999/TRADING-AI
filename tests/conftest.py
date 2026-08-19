@@ -19,7 +19,7 @@ import pytest
 import pytest_asyncio
 
 from amatix.core.config import Settings
-from amatix.core.event_bus import EventBus
+from amatix.core.event_bus_v2 import HardenedEventBusV2
 from amatix.interfaces import (
     OHLCV,
     Signal,
@@ -47,9 +47,9 @@ def event_loop() -> Generator[asyncio.AbstractEventLoop, None, None]:
 
 
 @pytest.fixture
-def event_bus() -> EventBus:
+def event_bus() -> HardenedEventBusV2:
     """Create a fresh event bus for testing."""
-    return EventBus(enable_journaling=False)
+    return HardenedEventBusV2(enable_journaling=False)
 
 
 @pytest.fixture
@@ -110,12 +110,12 @@ def sample_signal(sample_symbol: Symbol) -> Signal:
 
 
 @pytest_asyncio.fixture
-async def async_event_bus() -> AsyncGenerator[EventBus, None]:
+async def async_event_bus() -> AsyncGenerator[HardenedEventBusV2, None]:
     """Async fixture for event bus testing."""
-    bus = EventBus(enable_journaling=False)
+    bus = HardenedEventBusV2(enable_journaling=False)
+    await bus.start()
     yield bus
-    # Cleanup
-    bus.clear_journal()
+    await bus.stop()
 
 
 # =============================================================================

@@ -17,7 +17,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Set
 from uuid import UUID, uuid4
 
-import whenever
+from amatix.core.time_utils import utc_now
 
 
 class ArticleCategory(Enum):
@@ -86,8 +86,8 @@ class NewsArticle:
     summary: Optional[str] = None
     
     # Timestamps
-    published_at: datetime = field(default_factory=lambda: whenever.now().py_datetime())
-    collected_at: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    published_at: datetime = field(default_factory=lambda: utc_now())
+    collected_at: datetime = field(default_factory=lambda: utc_now())
     
     # Source info
     source_rating: Optional[SourceRating] = None
@@ -129,8 +129,8 @@ class NewsArticle:
             source=source,
             title=title,
             body=body,
-            published_at=published_at or whenever.now().py_datetime(),
-            collected_at=whenever.now().py_datetime(),
+            published_at=published_at or utc_now(),
+            collected_at=utc_now(),
             source_rating=source_rating,
         )
     
@@ -215,7 +215,7 @@ class NewsBatch:
     """Batch of articles for processing."""
     articles: List[NewsArticle]
     source: str
-    collected_at: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    collected_at: datetime = field(default_factory=lambda: utc_now())
     
     @property
     def count(self) -> int:

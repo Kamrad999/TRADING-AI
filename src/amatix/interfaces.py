@@ -22,21 +22,20 @@ from decimal import Decimal
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any, TypeVar
 
+from collections.abc import Callable
+from datetime import datetime
+
+from amatix.data.market.models import OHLCV, Quote, Symbol
+from amatix.signals.models import Signal, SignalDirection
+
 if TYPE_CHECKING:
-    from amatix.data.market.models import OHLCV, Quote
-    from amatix.signals.models import Signal
-
     from collections.abc import Callable
-
-    from datetime import datetime
 
 # =============================================================================
 # Domain Primitives (Re-exported from canonical locations)
 # =============================================================================
 # Re-export all domain models from their canonical locations
 # This maintains backward compatibility while consolidating definitions
-from amatix.data.market.models import Symbol
-
 
 # Define interface-specific enums (these don't conflict)
 class OrderSide(Enum):
@@ -383,8 +382,8 @@ class RiskEngine(ABC):
         pass
 
     @abstractmethod
-    async def initialize(self, config: dict[str, Any]) -> None:
-        """Initialize with configuration."""
+    async def initialize(self) -> None:
+        """Initialize the concrete risk engine implementation."""
         pass
 
     @abstractmethod
@@ -837,7 +836,7 @@ class Agent(ABC):
 
 def create_symbol(ticker: str, exchange: str | None = None) -> Symbol:
     """Factory function to create symbols."""
-    return Symbol(ticker=ticker.upper(), exchange=exchange)
+    return Symbol(base=ticker.upper(), exchange=exchange or "NASDAQ")
 
 
 # Type aliases for common return types

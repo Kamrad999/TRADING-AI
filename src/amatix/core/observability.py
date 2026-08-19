@@ -464,3 +464,37 @@ def get_health_registry() -> HealthRegistry:
     if _global_health is None:
         _global_health = HealthRegistry()
     return _global_health
+
+import logging
+
+_observability_initialized = False
+
+def initialize_observability(
+    *,
+    log_level: str = "INFO",
+    service_name: str = "amatix",
+    environment: str = "development",
+) -> None:
+    """Initialize AMATIS observability."""
+
+    global _observability_initialized
+
+    if _observability_initialized:
+        return
+
+    logging.basicConfig(
+        level=getattr(logging, log_level.upper(), logging.INFO),
+        format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+        force=True,
+    )
+
+    logger = get_logger(service_name).bind(
+        service=service_name,
+        environment=environment,
+        log_level=log_level.upper(),
+    )
+
+    logger.info("observability_initialized")
+
+    _observability_initialized = True
+

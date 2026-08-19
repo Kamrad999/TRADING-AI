@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from uuid import UUID, uuid4
 
-import whenever
+from amatix.core.time_utils import utc_now
 
 from amatix.core.event_models import Event, EventType
 from amatix.interfaces import Order, Signal, Symbol
@@ -224,7 +224,7 @@ class DecisionRecord:
     
     # Context (what was known)
     context: ContextSnapshot = field(default_factory=lambda: ContextSnapshot(
-        timestamp=whenever.now().py_datetime()
+        timestamp=utc_now()
     ))
     
     # Features (what data influenced this)
@@ -251,7 +251,7 @@ class DecisionRecord:
     def __post_init__(self):
         """Ensure timestamps are set."""
         if self.context.timestamp is None:
-            self.context.timestamp = whenever.now().py_datetime()
+            self.context.timestamp = utc_now()
     
     @classmethod
     def create(
@@ -265,7 +265,7 @@ class DecisionRecord:
         return cls(
             decision_id=uuid4(),
             decision_type=decision_type,
-            timestamp=whenever.now().py_datetime(),
+            timestamp=utc_now(),
             trace_id=trace_id,
             signal=signal,
             order=order,
@@ -504,7 +504,7 @@ class DecisionJournal:
         """
         # Query recent decisions
         from datetime import timedelta
-        start = whenever.now().py_datetime() - timedelta(days=days)
+        start = utc_now() - timedelta(days=days)
         decisions = await self.query(start_time=start, limit=10000)
         
         # Calculate metrics

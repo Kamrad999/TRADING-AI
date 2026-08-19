@@ -12,8 +12,9 @@ from enum import Enum, auto
 from typing import Any, Dict, List, Optional
 from uuid import UUID, uuid4
 
-import whenever
+from amatix.core.time_utils import utc_now
 
+from amatix.core.config import RiskConfig as RiskConfig
 from amatix.interfaces import Order, Position, Symbol
 
 
@@ -113,7 +114,7 @@ class RiskAssessment:
         """Factory method to create assessment."""
         return cls(
             assessment_id=uuid4(),
-            timestamp=whenever.now().py_datetime(),
+            timestamp=utc_now(),
             verdict=verdict,
             final_size=final_size,
         )
@@ -179,40 +180,3 @@ class RiskSnapshot:
             len(self.top_positions) > 0 and self.top_positions[0][1] < 0.20  # No >20% positions
         )
 
-
-@dataclass
-class RiskConfig:
-    """Global risk configuration."""
-    # Position limits
-    max_position_size: Decimal = Decimal("100000")  # Max $ per position
-    max_position_pct: float = 0.20  # Max 20% of portfolio
-    max_open_positions: int = 20
-    
-    # Portfolio limits
-    max_gross_exposure: float = 2.0  # 200% gross
-    max_net_exposure: float = 1.0  # 100% net
-    max_leverage: float = 2.0
-    
-    # Sector limits
-    max_sector_exposure: float = 0.40  # 40% per sector
-    
-    # Drawdown
-    max_daily_drawdown: float = 0.03  # 3% daily
-    max_total_drawdown: float = 0.10  # 10% total
-    
-    # Symbol limits
-    max_symbols_per_sector: int = 5
-    min_liquidity: Decimal = Decimal("1000000")  # Min daily volume
-    max_spread_bps: float = 50.0  # Max 50bps spread
-    
-    # Volatility
-    max_volatility: float = 0.50  # Max 50% annualized vol
-    volatility_scaling: bool = True
-    
-    # Emergency
-    kill_switch_drawdown: float = 0.15  # 15% triggers kill
-    circuit_breaker_enabled: bool = True
-    
-    # Time-based
-    market_hours_only: bool = True
-    macro_event_freeze: bool = True

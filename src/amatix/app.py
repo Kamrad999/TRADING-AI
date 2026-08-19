@@ -190,8 +190,8 @@ class AMATISApplication:
         """Initialize risk management engine."""
         # Configure risk
         risk_config = RiskConfig(
-            max_position_size=self._settings.max_position_size,
-            max_position_pct=self._settings.max_position_pct,
+            max_position_size=self._settings.risk.max_position_size,
+            max_position_pct=self._settings.risk.max_position_pct,
             max_gross_exposure=2.0,
             max_net_exposure=1.0,
             max_leverage=2.0,
@@ -224,12 +224,19 @@ class AMATISApplication:
 
     async def _init_data_provider(self) -> None:
         """Initialize market data provider."""
-        # Only initialize if credentials are available
-        api_key = os.getenv("ALPACA_API_KEY")
-        secret_key = os.getenv("ALPACA_SECRET_KEY")
+        # Only initialize if credentials are available from the shared settings layer
+        api_key = self._settings.execution.alpaca_api_key or os.getenv("ALPACA_API_KEY")
+        secret_key = self._settings.execution.alpaca_secret_key or os.getenv("ALPACA_SECRET_KEY")
 
         if not api_key or not secret_key:
-            logger.warning("No Alpaca credentials - data provider disabled")
+            logger.warning(
+                "No Alpaca credentials - data provider disabled",
+                extra={
+                    "api_key_present": bool(api_key),
+                    "secret_key_present": bool(secret_key),
+                    "settings_path": str(self._settings.model_config.get("env_file")),
+                },
+            )
             self._component_health["data_provider"] = False
             return
 
@@ -239,7 +246,8 @@ class AMATISApplication:
         config = ProviderConfig(
             api_key=api_key,
             api_secret=secret_key,
-            paper=True,  # Force paper mode regardless of AMATIS_MODE
+            base_url="https://data.alpaca.markets",
+            websocket_url="wss://stream.data.alpaca.markets/v2/iex",
         )
 
         self._data_provider = AlpacaDataProvider(

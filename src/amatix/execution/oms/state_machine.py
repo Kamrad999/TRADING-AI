@@ -50,10 +50,10 @@ class OrderStateMachine:
 
     # Valid state transitions
     VALID_TRANSITIONS: ClassVar[dict[OrderState, set[OrderState]]] = {
-        OrderState.CREATED: {OrderState.VALIDATED, OrderState.CANCELLED, OrderState.REJECTED},
-        OrderState.VALIDATED: {OrderState.SUBMITTED, OrderState.CANCELLED},
+        OrderState.CREATED: {OrderState.SUBMITTED, OrderState.CANCELLED, OrderState.REJECTED},
         OrderState.SUBMITTED: {
             OrderState.ACKNOWLEDGED,
+            OrderState.CANCELLED,
             OrderState.REJECTED,
             OrderState.EXPIRED,
         },

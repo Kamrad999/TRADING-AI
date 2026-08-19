@@ -8,15 +8,29 @@ Institutional-grade portfolio management with:
 """
 
 from amatix.portfolio.manager import PortfolioManager
-from amatix.portfolio.analytics import PortfolioAnalytics
-from amatix.portfolio.allocation import CapitalAllocator
-from amatix.portfolio.sizing import PositionSizer
-from amatix.portfolio.exposure import ExposureMonitor
 
-__all__ = [
-    "PortfolioManager",
-    "PortfolioAnalytics",
-    "CapitalAllocator",
-    "PositionSizer",
-    "ExposureMonitor",
-]
+__all__ = ["PortfolioManager"]
+
+try:
+    from amatix.portfolio.analytics import PortfolioAnalytics  # type: ignore
+    __all__.append("PortfolioAnalytics")
+except ImportError:
+    PortfolioAnalytics = None  # type: ignore[assignment]
+
+try:
+    from amatix.portfolio.allocation import CapitalAllocator  # type: ignore
+    __all__.append("CapitalAllocator")
+except ImportError:
+    CapitalAllocator = None  # type: ignore[assignment]
+
+try:
+    from amatix.portfolio.sizing import PositionSizer  # type: ignore
+    __all__.append("PositionSizer")
+except ImportError:
+    PositionSizer = None  # type: ignore[assignment]
+
+try:
+    from amatix.portfolio.exposure import ExposureMonitor  # type: ignore
+    __all__.append("ExposureMonitor")
+except ImportError:
+    ExposureMonitor = None  # type: ignore[assignment]

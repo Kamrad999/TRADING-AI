@@ -59,8 +59,10 @@ class VolatilityRule(BaseRiskRule):
         if not self._config.volatility_scaling:
             return None
         
-        # Get volatility metrics
-        current_vol = market.get("volatility", 0.0)
+        # Get volatility metrics only when market data explicitly provides them.
+        current_vol = market.get("volatility")
+        if current_vol is None:
+            return None
         vix_value = market.get("vix", None)  # VIX if available
         
         # Check if volatility exceeds max

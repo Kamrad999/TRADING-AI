@@ -16,7 +16,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from uuid import UUID, uuid4
 
-import whenever
+from amatix.core.time_utils import utc_now
 
 from amatix.data.market.models import Symbol
 
@@ -128,7 +128,7 @@ class Signal:
         return cls(
             signal_id=uuid4(),
             symbol=symbol,
-            created_at=whenever.now().py_datetime(),
+            created_at=utc_now(),
             trace_id=trace_id,
             direction=direction,
             confidence=confidence,
@@ -142,7 +142,7 @@ class Signal:
     @staticmethod
     def _calculate_expiry(timeframe: SignalTimeframe) -> datetime:
         """Calculate default expiry based on timeframe."""
-        now = whenever.now().py_datetime()
+        now = utc_now()
         
         durations = {
             SignalTimeframe.SCALP: timedelta(minutes=30),
@@ -159,7 +159,7 @@ class Signal:
         """Check if signal has expired."""
         if self.expires_at is None:
             return False
-        return whenever.now().py_datetime() > self.expires_at
+        return utc_now() > self.expires_at
     
     @property
     def is_actionable(self) -> bool:
@@ -259,7 +259,7 @@ class SignalBatch:
     """Batch of signals for processing."""
     signals: List[Signal]
     source: str
-    created_at: datetime = field(default_factory=lambda: whenever.now().py_datetime())
+    created_at: datetime = field(default_factory=lambda: utc_now())
     
     @property
     def count(self) -> int:

@@ -130,7 +130,7 @@ class StreamManager:
             
             self._websocket = await websockets.connect(
                 url,
-                extra_headers=headers,
+                additional_headers=headers,
                 ping_interval=None,  # We handle heartbeats
             )
             

@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-import whenever
+from amatix.core.time_utils import utc_now
 
 from amatix.core.event_bus_v2 import HardenedEventBusV2
 from amatix.core.observability import get_logger, get_metrics
@@ -100,6 +100,8 @@ class MomentumEngine(BaseSignalEngine):
         """
         bars = context.get("bars", [])
         symbol = context.get("symbol")
+        if isinstance(symbol, str):
+            symbol = Symbol(base=symbol, exchange="NASDAQ")
         
         if not bars or not symbol:
             return []
@@ -112,11 +114,58 @@ class MomentumEngine(BaseSignalEngine):
         
         if len(bars) < min_bars:
             logger.debug(
-                "Insufficient bars for momentum calculation",
+                "Insufficient bars for full momentum calculation; falling back to simple trend logic",
                 symbol=str(symbol),
                 have=len(bars),
                 need=min_bars,
             )
+            if len(bars) < 2:
+                return []
+
+            first_close = bars[0].close
+            last_close = bars[-1].close
+            if first_close == 0:
+                return []
+
+            price_change = (last_close - first_close) / first_close
+            if price_change > Decimal("0.01"):
+                return [
+                    self._create_signal(
+                        symbol=symbol,
+                        direction=SignalDirection.LONG,
+                        confidence=0.70,
+                        strength=SignalStrength.WEAK,
+                        features=[
+                            SignalFeature(
+                                name="trend_fallback",
+                                value=str(price_change * Decimal("100")),
+                                weight=0.9,
+                                category="technical",
+                                description="Simple upward trend fallback",
+                            ),
+                        ],
+                        rationale="Price trended upward over available bars",
+                    )
+                ]
+            if price_change < Decimal("-0.01"):
+                return [
+                    self._create_signal(
+                        symbol=symbol,
+                        direction=SignalDirection.SHORT,
+                        confidence=0.70,
+                        strength=SignalStrength.WEAK,
+                        features=[
+                            SignalFeature(
+                                name="trend_fallback",
+                                value=str(price_change * Decimal("100")),
+                                weight=0.9,
+                                category="technical",
+                                description="Simple downward trend fallback",
+                            ),
+                        ],
+                        rationale="Price trended downward over available bars",
+                    )
+                ]
             return []
         
         signals: List[Signal] = []
@@ -435,7 +484,7 @@ class MomentumEngine(BaseSignalEngine):
         symbol_key: str,
     ) -> List[Signal]:
         """Apply cooldown to prevent signal spam."""
-        now = whenever.now().py_datetime().timestamp()
+        now = utc_now().timestamp()
         
         last_time = self._last_signal_time.get(symbol_key, 0)
         

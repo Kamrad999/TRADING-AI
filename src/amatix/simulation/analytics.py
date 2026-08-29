@@ -178,16 +178,16 @@ class PortfolioAnalytics:
         
         # Volatility
         returns = self._calculate_returns(equity_curve)
-        volatility = self._calculate_volatility(returns)
+        volatility = self._calculate_volatility(returns, equity_curve)
         
         # Drawdown
         max_dd, dd_duration = self._calculate_max_drawdown(equity_curve)
         
         # Sharpe
-        sharpe = self._calculate_sharpe(returns)
+        sharpe = self._calculate_sharpe(returns, equity_curve)
         
         # Sortino
-        sortino = self._calculate_sortino(returns)
+        sortino = self._calculate_sortino(returns, equity_curve)
         
         # Calmar
         calmar = self._calculate_calmar(annualized_return, max_dd)
@@ -335,7 +335,7 @@ class PortfolioAnalytics:
         self,
         equity_curve: List[Tuple[datetime, Decimal]],
     ) -> List[Decimal]:
-        """Calculate daily returns from equity curve."""
+        """Calculate returns from equity curve."""
         returns = []
         for i in range(1, len(equity_curve)):
             prev = equity_curve[i-1][1]
@@ -345,7 +345,7 @@ class PortfolioAnalytics:
                 returns.append(ret)
         return returns
     
-    def _calculate_volatility(self, returns: List[Decimal]) -> Decimal:
+    def _calculate_volatility(self, returns: List[Decimal], equity_curve: List[Tuple[datetime, Decimal]] = None) -> Decimal:
         """Calculate annualized volatility."""
         if len(returns) < 2:
             return Decimal("0")
@@ -355,8 +355,16 @@ class PortfolioAnalytics:
         variance = sum((r - mean) ** 2 for r in returns) / len(returns)
         std_dev = Decimal(str(math.sqrt(float(variance))))
         
-        # Annualize (assuming daily returns)
-        return std_dev * Decimal(str(math.sqrt(252)))
+        # Determine time frequency and annualization factor
+        if equity_curve and len(equity_curve) >= 2:
+            time_diff = (equity_curve[-1][0] - equity_curve[0][0]).total_seconds()
+            avg_period_seconds = time_diff / len(returns) if returns else 86400  # Default to daily
+            periods_per_year = Decimal(str(31536000 / avg_period_seconds if avg_period_seconds > 0 else 252))
+        else:
+            periods_per_year = Decimal("252")  # Default to daily
+        
+        # Annualize based on actual frequency
+        return std_dev * Decimal(str(math.sqrt(periods_per_year)))
     
     def _calculate_max_drawdown(
         self,
@@ -383,12 +391,21 @@ class PortfolioAnalytics:
         
         return max_dd, max_duration
     
-    def _calculate_sharpe(self, returns: List[Decimal]) -> Decimal:
+    def _calculate_sharpe(self, returns: List[Decimal], equity_curve: List[Tuple[datetime, Decimal]] = None) -> Decimal:
         """Calculate Sharpe ratio."""
         if len(returns) < 2:
             return Decimal("0")
         
-        excess_returns = [r - self._risk_free_rate / 252 for r in returns]
+        # Determine periods per year from equity curve
+        if equity_curve and len(equity_curve) >= 2:
+            time_diff = (equity_curve[-1][0] - equity_curve[0][0]).total_seconds()
+            avg_period_seconds = time_diff / len(returns) if returns else 86400  # Default to daily
+            periods_per_year = Decimal(str(31536000 / avg_period_seconds if avg_period_seconds > 0 else 252))
+        else:
+            periods_per_year = Decimal("252")  # Default to daily
+        
+        # Calculate excess returns with appropriate risk-free rate period
+        excess_returns = [r - self._risk_free_rate / periods_per_year for r in returns]
         mean_excess = sum(excess_returns) / len(excess_returns)
         
         variance = sum((r - mean_excess) ** 2 for r in excess_returns) / len(excess_returns)
@@ -398,15 +415,23 @@ class PortfolioAnalytics:
             return Decimal("0")
         
         # Annualize
-        annualized_return = mean_excess * 252
-        annualized_vol = std_dev * Decimal(str(math.sqrt(252)))
+        annualized_return = mean_excess * periods_per_year
+        annualized_vol = std_dev * Decimal(str(math.sqrt(periods_per_year)))
         
         return annualized_return / annualized_vol
     
-    def _calculate_sortino(self, returns: List[Decimal]) -> Decimal:
+    def _calculate_sortino(self, returns: List[Decimal], equity_curve: List[Tuple[datetime, Decimal]] = None) -> Decimal:
         """Calculate Sortino ratio (downside deviation only)."""
         if len(returns) < 2:
             return Decimal("0")
+        
+        # Determine periods per year from equity curve
+        if equity_curve and len(equity_curve) >= 2:
+            time_diff = (equity_curve[-1][0] - equity_curve[0][0]).total_seconds()
+            avg_period_seconds = time_diff / len(returns) if returns else 86400  # Default to daily
+            periods_per_year = Decimal(str(31536000 / avg_period_seconds if avg_period_seconds > 0 else 252))
+        else:
+            periods_per_year = Decimal("252")  # Default to daily
         
         downside_returns = [r for r in returns if r < 0]
         if not downside_returns:
@@ -414,6 +439,16 @@ class PortfolioAnalytics:
         
         mean_return = sum(returns) / len(returns)
         downside_variance = sum(r ** 2 for r in downside_returns) / len(downside_returns)
+        downside_dev = Decimal(str(math.sqrt(float(downside_variance))))
+        
+        if downside_dev == 0:
+            return Decimal("10")  # No downside risk
+        
+        # Annualize
+        annualized_return = mean_return * periods_per_year
+        annualized_downside_dev = downside_dev * Decimal(str(math.sqrt(periods_per_year)))
+        
+        return annualized_return / annualized_downside_dev
         downside_dev = Decimal(str(math.sqrt(float(downside_variance))))
         
         if downside_dev == 0:

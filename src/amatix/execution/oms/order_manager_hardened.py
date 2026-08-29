@@ -195,6 +195,12 @@ class HardenedOrderEntry:
         self.state = new_state
         self.updated_at = utc_now()
 
+        # Auto-set timestamps for lifecycle states
+        if new_state == OrderState.SUBMITTED:
+            self.submitted_at = utc_now()
+        elif new_state == OrderState.ACKNOWLEDGED:
+            self.acknowledged_at = utc_now()
+
         self.state_history.append((new_state, metadata or {}, self.updated_at))
 
         logger.debug(
@@ -247,18 +253,27 @@ class HardenedOrderEntry:
             elif self.state == OrderState.PARTIALLY_FILLED:
                 self.transition(OrderState.FILLED, {"fill_count": len(self.fills)})
         else:
-            if self.state in {OrderState.CREATED, OrderState.SUBMITTED, OrderState.ACKNOWLEDGED}:
+            # Partial fill - follow canonical lifecycle
+            if self.state == OrderState.CREATED:
+                self.transition(OrderState.SUBMITTED, {"fill_count": len(self.fills)})
+                self.transition(OrderState.ACKNOWLEDGED, {"fill_count": len(self.fills)})
                 self.transition(OrderState.PARTIALLY_FILLED, {"fill_count": len(self.fills)})
+            elif self.state == OrderState.SUBMITTED:
+                self.transition(OrderState.ACKNOWLEDGED, {"fill_count": len(self.fills)})
+                self.transition(OrderState.PARTIALLY_FILLED, {"fill_count": len(self.fills)})
+            elif self.state == OrderState.ACKNOWLEDGED:
+                self.transition(OrderState.PARTIALLY_FILLED, {"fill_count": len(self.fills)})
+            elif self.state == OrderState.PARTIALLY_FILLED:
+                # Already in PARTIALLY_FILLED, no transition needed
+                pass
 
     def mark_submitted(self, broker_order_id: str) -> None:
         """Mark order as submitted."""
         self.broker_order_id = broker_order_id
-        self.submitted_at = utc_now()
         self.transition(OrderState.SUBMITTED, {"broker_order_id": broker_order_id})
 
     def mark_acknowledged(self) -> None:
         """Mark order as acknowledged by broker."""
-        self.acknowledged_at = utc_now()
         self.transition(OrderState.ACKNOWLEDGED)
 
     def is_orphaned(self, threshold_seconds: float = 60.0) -> bool:

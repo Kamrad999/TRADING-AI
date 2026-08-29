@@ -91,18 +91,25 @@ class SignalPipeline:
 
         @self._event_bus.on(EventType.MARKET_DATA_RECEIVED)
         async def on_market_data(event: Any) -> None:
-            payload = dict(event.payload or {})
-            symbol = payload.get("symbol")
-            if isinstance(symbol, str):
-                symbol = Symbol(base=symbol, exchange="NASDAQ")
+            try:
+                payload = dict(event.payload or {})
+                symbol = payload.get("symbol")
+                if isinstance(symbol, str):
+                    symbol = Symbol(base=symbol, exchange="NASDAQ")
 
-            context = {
-                "symbol": symbol,
-                "price": payload.get("price"),
-                "bars": payload.get("bars", []),
-                "timestamp": payload.get("timestamp"),
-            }
-            await self.process(context)
+                context = {
+                    "symbol": symbol,
+                    "price": payload.get("price"),
+                    "bars": payload.get("bars", []),
+                    "timestamp": payload.get("timestamp"),
+                }
+                await self.process(context)
+            except Exception as e:
+                logger.error(
+                    "Error processing market data in pipeline",
+                    error=str(e),
+                    payload=dict(event.payload or {}),
+                )
     
     def register_engine(self, engine: ISignalEngine) -> None:
         """Register a signal engine.

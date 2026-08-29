@@ -18,7 +18,7 @@ from enum import Enum, auto
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from amatix.core.observability import get_logger
-from amatix.data.models import OHLCV, Quote
+from amatix.data.market.models import OHLCV, Quote
 
 logger = get_logger(__name__)
 

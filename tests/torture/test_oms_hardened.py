@@ -30,7 +30,7 @@ async def order_manager(event_bus):
     """Create order manager for testing."""
     om = HardenedOrderManager(
         event_bus=event_bus,
-        max_active_orders=100,
+        max_active_orders=2000,  # Increased for stress tests
         orphan_threshold_seconds=1.0,  # Short for testing
         enable_reconciliation=False,  # Disable background task
     )
@@ -450,7 +450,7 @@ class TestStressScenarios:
     async def test_capacity_limit(self, order_manager):
         """Test that capacity limit is enforced."""
         # Create orders up to limit
-        for i in range(100):
+        for i in range(2000):
             await order_manager.create_order(
                 symbol="AAPL",
                 side="buy",

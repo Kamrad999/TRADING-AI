@@ -10,7 +10,6 @@ from amatix.chaos.injectors import (
     CorruptionInjector,
     MemoryPressureInjector,
 )
-from amatix.chaos.recorder import ChaosRecorder, ResilienceScore
 
 __all__ = [
     "ChaosEngine",
@@ -19,6 +18,4 @@ __all__ = [
     "DisconnectInjector",
     "CorruptionInjector",
     "MemoryPressureInjector",
-    "ChaosRecorder",
-    "ResilienceScore",
 ]

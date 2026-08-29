@@ -268,10 +268,7 @@ class AMATISApplication:
         logger.info("Wiring event subscriptions")
 
         # Signal flow: Market Data -> Signal Engine -> Risk -> OMS
-        @self._event_bus.on(EventType.MARKET_DATA_RECEIVED, priority=EventPriority.HIGH)
-        async def on_market_data(event: Event) -> None:
-            await self._handle_market_data(event)
-
+        # Note: SignalPipeline subscribes to MARKET_DATA_RECEIVED internally
         @self._event_bus.on(EventType.SIGNAL_GENERATED, priority=EventPriority.NORMAL)
         async def on_signal(event: Event) -> None:
             await self._handle_signal(event)
@@ -285,36 +282,6 @@ class AMATISApplication:
             await self._handle_kill_switch(event)
 
         logger.info("Event subscriptions wired")
-
-    async def _handle_market_data(self, event: Event) -> None:
-        """Process market data and generate signals."""
-        try:
-            # Extract data from event
-            symbol_str = event.payload.get("symbol")
-            if not symbol_str:
-                return
-
-            # Convert to Symbol object
-            symbol = Symbol(base=symbol_str, exchange="NASDAQ")
-
-            # Get recent bars for signal generation
-            # In production, this would come from cache/historical data
-            # For now, we'll rely on the signal engine to fetch what it needs
-
-            # Generate signals
-            {
-                "symbol": symbol,
-                "price": event.payload.get("price"),
-                "timestamp": event.context.timestamp,
-            }
-
-            # Pass to signal pipeline
-            # Note: Pipeline would typically be called from a scheduled task
-            # This is simplified for demonstration
-            await self._signal_pipeline.process_market_data(symbol)
-
-        except Exception as e:
-            logger.error(f"Error handling market data: {e}")
 
     async def _handle_signal(self, event: Event) -> None:
         """Process trading signal through risk assessment."""

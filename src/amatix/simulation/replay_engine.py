@@ -101,6 +101,11 @@ class ReplayResult:
     determinism_score: float
     integrity_violations: List[Dict[str, Any]]
     
+    @property
+    def success(self) -> bool:
+        """Whether the replay completed without integrity violations."""
+        return not self.integrity_violations
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "session_id": self.session_id,
@@ -488,3 +493,4 @@ class AcceleratedReplayEngine:
     def get_state_at(self, event_index: int) -> Optional[str]:
         """Get state checksum at specific event index."""
         return self._state_history.get(event_index)
+

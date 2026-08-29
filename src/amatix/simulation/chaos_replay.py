@@ -20,7 +20,6 @@ from datetime import datetime
 from enum import Enum, auto
 from typing import Any, Callable, Dict, List, Optional, Set
 
-from amatix.chaos.engine import FailureType, RecoveryResult
 from amatix.core.event_bus_v2 import HardenedEventBusV2
 from amatix.core.event_models import Event, EventType
 from amatix.core.observability import get_logger
@@ -68,6 +67,7 @@ class ChaosEvent:
     recovery_detected: bool
     recovery_time_ms: Optional[float] = None
     system_impact: str = "none"  # none, degraded, failed
+    severity: str = "medium"  # low, medium, high, critical
     details: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -311,10 +311,15 @@ class ChaosReplayOrchestrator:
         # Create wrapped replay engine
         engine = AcceleratedReplayEngine(self._event_bus, config)
         
-        # Inject chaos hooks
+        # Create a modified event stream based on chaos injections
+        # We do NOT modify the original events list to preserve caller's data
+        modified_events = []
         chaos_events = []
         
         for i, event in enumerate(events):
+            event_to_process = event  # Start with original event
+            should_include = True  # Whether to include this event in replay
+            
             # Check for chaos injections
             for failure_type in ReplayFailureType:
                 if self._injector.should_inject(i, failure_type):
@@ -337,20 +342,21 @@ class ChaosReplayOrchestrator:
                         
                         elif failure_type == ReplayFailureType.EVENT_DROP:
                             self._injector.inject_event_drop(i)
-                            # Skip this event
+                            should_include = False  # Actually drop the event
                             chaos_events.append(ChaosEvent(
                                 timestamp=chaos_start,
                                 event_index=i,
                                 failure_type=failure_type,
                                 injection_success=True,
                                 recovery_detected=False,
+                                system_impact="degraded",  # Dropped events degrade system
                                 details={"event_dropped": True},
                             ))
-                            continue  # Skip processing
                         
                         elif failure_type == ReplayFailureType.EVENT_DUPLICATE:
                             dup = self._injector.inject_event_duplicate(event, i)
-                            # Process both (system should dedupe)
+                            # Add duplicate to stream (system should dedupe)
+                            modified_events.append(dup)
                             chaos_events.append(ChaosEvent(
                                 timestamp=chaos_start,
                                 event_index=i,
@@ -361,7 +367,7 @@ class ChaosReplayOrchestrator:
                             ))
                         
                         elif failure_type == ReplayFailureType.EVENT_CORRUPT:
-                            event = self._injector.inject_corruption(event)
+                            event_to_process = self._injector.inject_corruption(event)
                             chaos_events.append(ChaosEvent(
                                 timestamp=chaos_start,
                                 event_index=i,
@@ -370,6 +376,128 @@ class ChaosReplayOrchestrator:
                                 recovery_detected=False,
                                 system_impact="degraded",
                                 details={"corruption_injected": True},
+                            ))
+                        
+                        elif failure_type == ReplayFailureType.EVENT_REORDER:
+                            # Swap with next event if available
+                            if i + 1 < len(events):
+                                # Swap current and next
+                                modified_events.append(events[i + 1])
+                                # Mark next for skipping
+                                self._injector._dropped_events.add(i + 1)
+                                chaos_events.append(ChaosEvent(
+                                    timestamp=chaos_start,
+                                    event_index=i,
+                                    failure_type=failure_type,
+                                    injection_success=True,
+                                    recovery_detected=False,
+                                    details={"reordered_with": i + 1},
+                                ))
+                            else:
+                                # Can't reorder last event
+                                chaos_events.append(ChaosEvent(
+                                    timestamp=chaos_start,
+                                    event_index=i,
+                                    failure_type=failure_type,
+                                    injection_success=False,
+                                    recovery_detected=False,
+                                    details={"error": "Cannot reorder last event"},
+                                ))
+                        
+                        elif failure_type == ReplayFailureType.WEBSOCKET_DISCONNECT:
+                            # Simulate disconnect by adding a delay and potentially dropping events
+                            disconnect_duration = self._injector._rng.uniform(0.1, 0.5)
+                            await asyncio.sleep(disconnect_duration)
+                            chaos_events.append(ChaosEvent(
+                                timestamp=chaos_start,
+                                event_index=i,
+                                failure_type=failure_type,
+                                injection_success=True,
+                                recovery_detected=True,
+                                recovery_time_ms=disconnect_duration * 1000,
+                                details={"disconnect_duration_ms": disconnect_duration * 1000},
+                            ))
+                        
+                        elif failure_type == ReplayFailureType.DB_LATENCY_SPIKE:
+                            # Simulate DB latency with delay
+                            latency = self._injector._rng.uniform(0.05, 0.2)
+                            await asyncio.sleep(latency)
+                            chaos_events.append(ChaosEvent(
+                                timestamp=chaos_start,
+                                event_index=i,
+                                failure_type=failure_type,
+                                injection_success=True,
+                                recovery_detected=True,
+                                recovery_time_ms=latency * 1000,
+                                details={"latency_ms": latency * 1000},
+                            ))
+                        
+                        elif failure_type == ReplayFailureType.MEMORY_PRESSURE:
+                            # Simulate memory pressure by skipping some events
+                            if self._injector._rng.random() < 0.3:  # 30% chance to drop
+                                should_include = False
+                            chaos_events.append(ChaosEvent(
+                                timestamp=chaos_start,
+                                event_index=i,
+                                failure_type=failure_type,
+                                injection_success=True,
+                                recovery_detected=False,
+                                system_impact="degraded",
+                                details={"pressure_simulation": "event_skipped"},
+                            ))
+                        
+                        elif failure_type == ReplayFailureType.QUEUE_OVERFLOW:
+                            # Simulate queue overflow by dropping event
+                            should_include = False
+                            chaos_events.append(ChaosEvent(
+                                timestamp=chaos_start,
+                                event_index=i,
+                                failure_type=failure_type,
+                                injection_success=True,
+                                recovery_detected=False,
+                                system_impact="degraded",
+                                details={"queue_overflow": "event_dropped"},
+                            ))
+                        
+                        elif failure_type == ReplayFailureType.BROKER_FAILURE:
+                            # Simulate broker failure by corrupting trade-related events
+                            if event.event_type in [EventType.ORDER_SUBMITTED, EventType.ORDER_FILLED]:
+                                event_to_process = self._injector.inject_corruption(event)
+                            chaos_events.append(ChaosEvent(
+                                timestamp=chaos_start,
+                                event_index=i,
+                                failure_type=failure_type,
+                                injection_success=True,
+                                recovery_detected=False,
+                                system_impact="degraded",
+                                details={"broker_failure": "simulated"},
+                            ))
+                        
+                        elif failure_type == ReplayFailureType.PROCESSOR_SLOWDOWN:
+                            # Simulate slowdown with delay
+                            slowdown = self._injector._rng.uniform(0.05, 0.15)
+                            await asyncio.sleep(slowdown)
+                            chaos_events.append(ChaosEvent(
+                                timestamp=chaos_start,
+                                event_index=i,
+                                failure_type=failure_type,
+                                injection_success=True,
+                                recovery_detected=True,
+                                recovery_time_ms=slowdown * 1000,
+                                details={"slowdown_ms": slowdown * 1000},
+                            ))
+                        
+                        elif failure_type == ReplayFailureType.CIRCUIT_BREAKER:
+                            # Simulate circuit breaker by dropping events for a period
+                            should_include = False
+                            chaos_events.append(ChaosEvent(
+                                timestamp=chaos_start,
+                                event_index=i,
+                                failure_type=failure_type,
+                                injection_success=True,
+                                recovery_detected=False,
+                                system_impact="degraded",
+                                details={"circuit_breaker": "trip"},
                             ))
                     
                     except Exception as e:
@@ -382,9 +510,13 @@ class ChaosReplayOrchestrator:
                             system_impact="failed",
                             details={"error": str(e)},
                         ))
+            
+            # Add event to modified stream if it should be included
+            if should_include:
+                modified_events.append(event_to_process)
         
-        # Run replay
-        replay_result = await engine.replay_historical_data(events)
+        # Run replay with modified event stream
+        replay_result = await engine.replay_historical_data(modified_events)
         
         # Calculate resilience score
         resilience_score = self._calculate_resilience_score(chaos_events)
@@ -461,3 +593,4 @@ class ChaosReplayOrchestrator:
         ]
         
         return "\n".join(lines)
+

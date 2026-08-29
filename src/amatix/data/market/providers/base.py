@@ -197,7 +197,10 @@ class BaseDataProvider(IDataProvider, ABC):
         await self._quote_cache.set(cache_key, quote)
         
         # Emit event
-        await self._emit_quote_event(quote)
+        try:
+            await self._emit_quote_event(quote)
+        except Exception as e:
+            logger.error("Error emitting quote event", error=str(e))
         
         get_metrics().counter(
             "provider_quote_requests",

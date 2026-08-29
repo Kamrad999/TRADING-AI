@@ -17,13 +17,13 @@ import asyncio
 import random
 from datetime import datetime
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 
 from amatix.core.event_bus import EventBus
 from amatix.core.event_models import Event, EventContext, EventPriority, EventType
-from amatix.execution.oms.order_manager import OrderEntry, OrderManager
-from amatix.interfaces import Order, OrderSide, OrderType, Symbol
+from amatix.execution.oms.order_manager_hardened import OrderEntry, OrderManager
 from amatix.simulation.chaos_replay import (
     ChaosInjection,
     ChaosReplayOrchestrator,
@@ -43,13 +43,13 @@ class TestExtremeConcurrency:
 
         # Create 1000 orders concurrently
         async def create_order(i: int) -> OrderEntry:
-            order = Order(
-                symbol=Symbol("AAPL"),
-                side=OrderSide.BUY,
+            return await manager.create_order(
+                symbol="AAPL",
+                side="buy",
                 quantity=Decimal("100"),
-                order_type=OrderType.MARKET,
+                order_type="market",
+                metadata={"index": i},
             )
-            return await manager.create_order(order, metadata={"index": i})
 
         tasks = [create_order(i) for i in range(1000)]
         results = await asyncio.gather(*tasks, return_exceptions=True)
@@ -74,30 +74,22 @@ class TestExtremeConcurrency:
         await manager.initialize()
 
         # Create an order
-        order = Order(
-            symbol=Symbol("AAPL"),
-            side=OrderSide.BUY,
+        entry = await manager.create_order(
+            symbol="AAPL",
+            side="buy",
             quantity=Decimal("1000"),
-            order_type=OrderType.MARKET,
+            order_type="market",
         )
-        entry = await manager.create_order(order)
 
         # 1000 concurrent fills (simulating partial fills)
-        from amatix.interfaces import Execution
-
         async def add_fill(i: int) -> bool:
-            fill = Execution(
-                order_id=str(entry.order_id),
-                symbol=Symbol("AAPL"),
-                side=OrderSide.BUY,
-                filled_quantity=Decimal("1"),  # 1 share each
-                filled_price=Decimal("150.00"),
-                commission=Decimal("0.01"),
-                timestamp=datetime.utcnow(),
-                remaining_quantity=Decimal("999") - Decimal(i),
-            )
             try:
-                await manager.update_fill(entry.order_id, fill)
+                await manager.update_fill(
+                    entry.order_id,
+                    execution_id=f"exec_{i}",
+                    filled_quantity=Decimal("1"),  # 1 share each
+                    filled_price=Decimal("150.00"),
+                )
                 return True
             except:
                 return False
@@ -112,7 +104,7 @@ class TestExtremeConcurrency:
         updated = manager._orders[entry.order_id]
 
         print(f"✅ 1000 concurrent fills: {successes} succeeded")
-        print(f"   Final state: {updated.state_machine.current_state}")
+        print(f"   Final state: {updated.state}")
         print(f"   Filled qty: {updated.filled_quantity}")
 
     async def test_event_bus_concurrent_emit(self):
@@ -121,14 +113,14 @@ class TestExtremeConcurrency:
 
         received = []
 
-        @bus.on(EventType.MARKET_DATA)
+        @bus.on(EventType.MARKET_DATA_RECEIVED)
         async def handler(event: Event):
             received.append(event.payload.get("index", -1))
 
         # Emit 10,000 events concurrently
         async def emit_event(i: int):
             await bus.emit_new(
-                EventType.MARKET_DATA,
+                EventType.MARKET_DATA_RECEIVED,
                 {"index": i, "symbol": "AAPL", "price": 150.0},
                 priority=EventPriority.NORMAL,
                 source="test",
@@ -160,7 +152,7 @@ class TestWebsocketDisconnectStorms:
         # This test would require actual WebSocket mocking
         # For now, verify event bus handles connection events
 
-        @bus.on(EventType.CONNECTION_STATUS)
+        @bus.on(EventType.COMPONENT_FAILED)
         async def on_connection(event: Event):
             if event.payload.get("status") == "disconnected":
                 nonlocal disconnect_count
@@ -172,11 +164,11 @@ class TestWebsocketDisconnectStorms:
         # Simulate 100 disconnect/reconnect cycles
         for i in range(100):
             await bus.emit_new(
-                EventType.CONNECTION_STATUS,
+                EventType.COMPONENT_FAILED,
                 {"status": "disconnected", "provider": "alpaca"},
             )
             await bus.emit_new(
-                EventType.CONNECTION_STATUS,
+                EventType.COMPONENT_INITIALIZED,
                 {"status": "connected", "provider": "alpaca"},
             )
 
@@ -196,7 +188,7 @@ class TestQueueOverflow:
         processed = 0
         processing_time = 0.001  # 1ms per event
 
-        @bus.on(EventType.MARKET_DATA)
+        @bus.on(EventType.MARKET_DATA_RECEIVED)
         async def slow_handler(event: Event):
             nonlocal processed
             await asyncio.sleep(processing_time)
@@ -207,7 +199,7 @@ class TestQueueOverflow:
 
         for i in range(1000):
             await bus.emit_new(
-                EventType.MARKET_DATA,
+                EventType.MARKET_DATA_RECEIVED,
                 {"index": i},
                 priority=EventPriority.NORMAL,
                 source="test",
@@ -231,7 +223,7 @@ class TestDelayedEventBursts:
 
         received_order = []
 
-        @bus.on(EventType.MARKET_DATA)
+        @bus.on(EventType.MARKET_DATA_RECEIVED)
         async def handler(event: Event):
             received_order.append(event.payload.get("seq", -1))
 
@@ -245,7 +237,7 @@ class TestDelayedEventBursts:
         async def emit_with_delay(seq: int, delay: float):
             await asyncio.sleep(delay)
             await bus.emit_new(
-                EventType.MARKET_DATA,
+                EventType.MARKET_DATA_RECEIVED,
                 {"seq": seq},
                 priority=EventPriority.NORMAL,
                 source="test",
@@ -276,7 +268,7 @@ class TestDuplicateEventFloods:
         seen_ids = set()
         duplicates_detected = 0
 
-        @bus.on(EventType.MARKET_DATA)
+        @bus.on(EventType.MARKET_DATA_RECEIVED)
         async def handler(event: Event):
             event_id = str(event.event_id)
             if event_id in seen_ids:
@@ -287,9 +279,9 @@ class TestDuplicateEventFloods:
 
         # Emit same event 100 times
         event = Event(
-            event_type=EventType.MARKET_DATA,
+            event_type=EventType.MARKET_DATA_RECEIVED,
             payload={"test": "data"},
-            context=EventContext(),
+            context=EventContext(trace_id=uuid4()),
         )
 
         for _ in range(100):
@@ -462,7 +454,7 @@ class TestMemoryUnderPressure:
         # Emit 10,000 events
         for i in range(10000):
             await bus.emit_new(
-                EventType.MARKET_DATA,
+                EventType.MARKET_DATA_RECEIVED,
                 {"index": i, "data": "x" * 100},  # 100 byte payload
                 priority=EventPriority.NORMAL,
                 source="test",

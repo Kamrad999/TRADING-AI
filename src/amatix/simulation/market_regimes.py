@@ -167,7 +167,7 @@ class RegimeGenerator:
             parameters=params,
             description=self._get_description(regime_type),
             duration_days=days,
-            expected_max_drawdown=self._estimate_drawdown(params),
+            expected_max_drawdown=self._estimate_drawdown(params, regime_type),
         )
     
     def generate_market_data_events(
@@ -277,7 +277,7 @@ class RegimeGenerator:
         timestamp: datetime,
     ) -> Any:
         """Create OHLCV from close price and volatility."""
-        from amatix.data.models import OHLCV
+        from amatix.data.market.models import OHLCV
         
         # Generate realistic OHLC around close
         range_pct = Decimal(str(volatility * 2))
@@ -308,17 +308,17 @@ class RegimeGenerator:
         }
         return descriptions.get(regime_type, "Unknown regime")
     
-    def _estimate_drawdown(self, params: RegimeParameters) -> Decimal:
+    def _estimate_drawdown(self, params: RegimeParameters, regime_type: MarketRegimeType) -> Decimal:
         """Estimate expected max drawdown for regime."""
         vol = params.volatility_annual
         trend = abs(params.drift_daily * 252)
         
         # Simplified drawdown estimate
-        if params.regime_type == MarketRegimeType.BULL_TREND:
+        if regime_type == MarketRegimeType.BULL_TREND:
             return Decimal("0.10")
-        elif params.regime_type == MarketRegimeType.BEAR_TREND:
+        elif regime_type == MarketRegimeType.BEAR_TREND:
             return vol * Decimal("0.8")
-        elif params.regime_type == MarketRegimeType.FLASH_CRASH:
+        elif regime_type == MarketRegimeType.FLASH_CRASH:
             return Decimal("0.30")
         else:
             return vol * Decimal("0.5")
@@ -387,3 +387,4 @@ class ScenarioBuilder:
             .add_phase(MarketRegimeType.HIGH_VOLATILITY, 5)
             .add_phase(MarketRegimeType.SIDEWAYS, 15)
         )
+

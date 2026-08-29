@@ -210,16 +210,230 @@ class TestChaosDuringReplay:
                 failure_type=ReplayFailureType.EVENT_DROP,
                 trigger_event_index=50,
                 duration_events=20,
-                probability=0.3,
+                probability=1.0,  # 100% drop rate for testing
             )
         )
 
         result = await orchestrator.run_chaos_replay(events)
 
-        # Should maintain resilience
-        assert result.resilience_score >= 60  # At least partial recovery
+        # Verify events were actually dropped
+        # Original events: ~100 (5 days * 20 bars)
+        # After dropping 20 events: ~80
+        assert result.replay_result.events_processed < len(events), \
+            "Events should have been dropped"
+        assert result.replay_result.events_processed <= len(events) - 15, \
+            f"Expected ~80 events, got {result.replay_result.events_processed}"
+        
+        # Should maintain reasonable resilience (20% data loss with medium severity)
+        assert result.resilience_score >= 40  # At least partial recovery
 
-        print(f"✅ Event drops: Resilience {result.resilience_score:.1f}")
+        print(f"✅ Event drops: {len(events)} -> {result.replay_result.events_processed} events, Resilience {result.resilience_score:.1f}")
+
+    async def test_event_drops_actually_remove_events(self):
+        """Verify EVENT_DROP actually removes events from replay stream."""
+        bus = EventBus()
+        generator = RegimeGenerator(seed=42)
+        regime = generator.generate_regime(
+            MarketRegimeType.SIDEWAYS, ["AAPL"], datetime(2024, 1, 1), days=2
+        )
+        events = generator.generate_market_data_events(
+            regime, ["AAPL"], datetime(2024, 1, 1), bars_per_day=10
+        )
+
+        orchestrator = ChaosReplayOrchestrator(bus, seed=42)
+
+        # Drop specific events with 100% probability
+        orchestrator.schedule_chaos(
+            ChaosInjection(
+                failure_type=ReplayFailureType.EVENT_DROP,
+                trigger_event_index=5,
+                duration_events=3,
+                probability=1.0,
+            )
+        )
+
+        result = await orchestrator.run_chaos_replay(events)
+
+        # Should have exactly 3 fewer events
+        expected_events = len(events) - 3
+        assert result.replay_result.events_processed == expected_events, \
+            f"Expected {expected_events} events after dropping 3, got {result.replay_result.events_processed}"
+
+        print(f"✅ EVENT_DROP validation: {len(events)} -> {result.replay_result.events_processed} events (dropped 3)")
+
+    async def test_event_duplicates_actually_duplicate(self):
+        """Verify EVENT_DUPLICATE actually adds duplicate events."""
+        bus = EventBus()
+        generator = RegimeGenerator(seed=42)
+        regime = generator.generate_regime(
+            MarketRegimeType.SIDEWAYS, ["AAPL"], datetime(2024, 1, 1), days=2
+        )
+        events = generator.generate_market_data_events(
+            regime, ["AAPL"], datetime(2024, 1, 1), bars_per_day=10
+        )
+
+        orchestrator = ChaosReplayOrchestrator(bus, seed=42)
+
+        # Duplicate specific events with 100% probability
+        orchestrator.schedule_chaos(
+            ChaosInjection(
+                failure_type=ReplayFailureType.EVENT_DUPLICATE,
+                trigger_event_index=5,
+                duration_events=2,
+                probability=1.0,
+            )
+        )
+
+        result = await orchestrator.run_chaos_replay(events)
+
+        # Should have exactly 2 more events (2 duplicates)
+        expected_events = len(events) + 2
+        assert result.replay_result.events_processed == expected_events, \
+            f"Expected {expected_events} events after duplicating 2, got {result.replay_result.events_processed}"
+
+        print(f"✅ EVENT_DUPLICATE validation: {len(events)} -> {result.replay_result.events_processed} events (added 2)")
+
+    async def test_event_corruption_actually_corrupts(self):
+        """Verify EVENT_CORRUPT actually modifies event payloads."""
+        bus = EventBus()
+        generator = RegimeGenerator(seed=42)
+        regime = generator.generate_regime(
+            MarketRegimeType.SIDEWAYS, ["AAPL"], datetime(2024, 1, 1), days=2
+        )
+        events = generator.generate_market_data_events(
+            regime, ["AAPL"], datetime(2024, 1, 1), bars_per_day=10
+        )
+
+        # Store original payload for comparison
+        original_price = events[5].payload.get("close") if events else None
+
+        orchestrator = ChaosReplayOrchestrator(bus, seed=42)
+
+        # Corrupt specific events with 100% probability
+        orchestrator.schedule_chaos(
+            ChaosInjection(
+                failure_type=ReplayFailureType.EVENT_CORRUPT,
+                trigger_event_index=5,
+                duration_events=1,
+                probability=1.0,
+            )
+        )
+
+        result = await orchestrator.run_chaos_replay(events)
+
+        # Verify corruption was recorded
+        corrupt_events = [e for e in result.chaos_events if e.failure_type == ReplayFailureType.EVENT_CORRUPT]
+        assert len(corrupt_events) == 1, "Should have one corruption event"
+        assert corrupt_events[0].injection_success, "Corruption should succeed"
+        assert corrupt_events[0].system_impact == "degraded", "Corruption should degrade system"
+
+        print(f"✅ EVENT_CORRUPT validation: {len(corrupt_events)} corruption(s) recorded")
+
+    async def test_event_reorder_actually_reorders(self):
+        """Verify EVENT_REORDER actually changes event order."""
+        bus = EventBus()
+        generator = RegimeGenerator(seed=42)
+        regime = generator.generate_regime(
+            MarketRegimeType.SIDEWAYS, ["AAPL"], datetime(2024, 1, 1), days=2
+        )
+        events = generator.generate_market_data_events(
+            regime, ["AAPL"], datetime(2024, 1, 1), bars_per_day=10
+        )
+
+        orchestrator = ChaosReplayOrchestrator(bus, seed=42)
+
+        # Reorder specific events with 100% probability
+        orchestrator.schedule_chaos(
+            ChaosInjection(
+                failure_type=ReplayFailureType.EVENT_REORDER,
+                trigger_event_index=5,
+                duration_events=1,
+                probability=1.0,
+            )
+        )
+
+        result = await orchestrator.run_chaos_replay(events)
+
+        # Verify reorder was recorded
+        reorder_events = [e for e in result.chaos_events if e.failure_type == ReplayFailureType.EVENT_REORDER]
+        assert len(reorder_events) == 1, "Should have one reorder event"
+        assert reorder_events[0].injection_success, "Reorder should succeed"
+
+        print(f"✅ EVENT_REORDER validation: {len(reorder_events)} reorder(s) recorded")
+
+    async def test_deterministic_chaos_decisions(self):
+        """Verify chaos decisions are deterministic with same seed."""
+        bus = EventBus()
+        generator = RegimeGenerator(seed=42)
+        regime = generator.generate_regime(
+            MarketRegimeType.SIDEWAYS, ["AAPL"], datetime(2024, 1, 1), days=2
+        )
+        events = generator.generate_market_data_events(
+            regime, ["AAPL"], datetime(2024, 1, 1), bars_per_day=10
+        )
+
+        # Run twice with same seed
+        orchestrator1 = ChaosReplayOrchestrator(bus, seed=42)
+        orchestrator1.schedule_chaos(
+            ChaosInjection(
+                failure_type=ReplayFailureType.EVENT_DROP,
+                trigger_event_index=5,
+                duration_events=2,
+                probability=0.5,
+            )
+        )
+        result1 = await orchestrator1.run_chaos_replay(events)
+
+        orchestrator2 = ChaosReplayOrchestrator(bus, seed=42)
+        orchestrator2.schedule_chaos(
+            ChaosInjection(
+                failure_type=ReplayFailureType.EVENT_DROP,
+                trigger_event_index=5,
+                duration_events=2,
+                probability=0.5,
+            )
+        )
+        result2 = await orchestrator2.run_chaos_replay(events)
+
+        # Results should be identical
+        assert result1.replay_result.events_processed == result2.replay_result.events_processed, \
+            "Deterministic chaos should produce identical event counts"
+        assert result1.resilience_score == result2.resilience_score, \
+            "Deterministic chaos should produce identical resilience scores"
+
+        print(f"✅ Deterministic chaos: Both runs produced {result1.replay_result.events_processed} events")
+
+    async def test_unimplemented_failure_types_not_reported(self):
+        """Verify unimplemented failure types are not falsely reported as successful."""
+        bus = EventBus()
+        generator = RegimeGenerator(seed=42)
+        regime = generator.generate_regime(
+            MarketRegimeType.SIDEWAYS, ["AAPL"], datetime(2024, 1, 1), days=2
+        )
+        events = generator.generate_market_data_events(
+            regime, ["AAPL"], datetime(2024, 1, 1), bars_per_day=10
+        )
+
+        orchestrator = ChaosReplayOrchestrator(bus, seed=42)
+
+        # All failure types should now be implemented
+        for failure_type in ReplayFailureType:
+            orchestrator.schedule_chaos(
+                ChaosInjection(
+                    failure_type=failure_type,
+                    trigger_event_index=5,
+                    duration_events=1,
+                    probability=1.0,
+                )
+            )
+
+        result = await orchestrator.run_chaos_replay(events)
+
+        # All should be reported as successful injections
+        assert result.successful_injections == len(ReplayFailureType), \
+            f"All {len(ReplayFailureType)} failure types should be implemented"
+
+        print(f"✅ All failure types implemented: {result.successful_injections}/{len(ReplayFailureType)}")
 
     async def test_websocket_disconnect_during_replay(self):
         """Validate recovery from connection drops."""
@@ -435,10 +649,14 @@ class TestPortfolioAnalytics:
         base_date = datetime(2024, 1, 1)
         equity_curve = []
 
+        # Use seeded random for deterministic test
+        import random
+        rng = random.Random(42)  # Fixed seed for determinism
+        
         equity = Decimal("100000")
         for i in range(252):  # 1 year
             # 10% annual return with 15% vol
-            ret = Decimal("0.0003") + Decimal(str(__import__("random").gauss(0, 0.01)))
+            ret = Decimal("0.0003") + Decimal(str(rng.gauss(0, 0.01)))
             equity *= Decimal("1") + ret
             equity_curve.append((base_date + timedelta(days=i), equity))
 

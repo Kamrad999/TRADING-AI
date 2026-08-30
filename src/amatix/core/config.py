@@ -83,7 +83,7 @@ class RiskConfig(BaseSettings):
         description="Maximum number of symbols per sector",
     )
     max_daily_drawdown: float = Field(
-        default=0.03,
+        default=0.025,
         ge=0.0,
         le=1.0,
         description="Maximum daily drawdown before kill switch",

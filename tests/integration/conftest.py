@@ -230,6 +230,10 @@ class EventCollector:
         self._handlers = []
 
         # Register handlers for all event types
+        @event_bus.on(EventType.MARKET_DATA_RECEIVED)
+        async def on_market_data(event):
+            self.events.append(event)
+
         @event_bus.on(EventType.ORDER_SUBMITTED)
         async def on_order_submitted(event):
             self.events.append(event)
@@ -255,6 +259,7 @@ class EventCollector:
             self.events.append(event)
 
         self._handlers = [
+            on_market_data,
             on_order_submitted,
             on_order_filled,
             on_order_cancelled,

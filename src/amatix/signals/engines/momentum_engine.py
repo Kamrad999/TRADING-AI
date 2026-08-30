@@ -43,6 +43,8 @@ class IndicatorConfig:
     rsi_oversold: float = 30.0
     volume_ma_period: int = 20
     volume_spike_threshold: float = 2.0  # Multiple of average
+    min_trend_bars: int = 10  # Minimum bars for the degraded trend check
+    trend_threshold: float = 0.01  # Net move required for a trend signal
 
 
 class MomentumEngine(BaseSignalEngine):
@@ -114,59 +116,11 @@ class MomentumEngine(BaseSignalEngine):
         
         if len(bars) < min_bars:
             logger.debug(
-                "Insufficient bars for full momentum calculation; falling back to simple trend logic",
+                "Insufficient bars for the full momentum suite; running degraded checks",
                 symbol=str(symbol),
                 have=len(bars),
                 need=min_bars,
             )
-            if len(bars) < 2:
-                return []
-
-            first_close = bars[0].close
-            last_close = bars[-1].close
-            if first_close == 0:
-                return []
-
-            price_change = (last_close - first_close) / first_close
-            if price_change > Decimal("0.01"):
-                return [
-                    self._create_signal(
-                        symbol=symbol,
-                        direction=SignalDirection.LONG,
-                        confidence=0.70,
-                        strength=SignalStrength.WEAK,
-                        features=[
-                            SignalFeature(
-                                name="trend_fallback",
-                                value=str(price_change * Decimal("100")),
-                                weight=0.9,
-                                category="technical",
-                                description="Simple upward trend fallback",
-                            ),
-                        ],
-                        rationale="Price trended upward over available bars",
-                    )
-                ]
-            if price_change < Decimal("-0.01"):
-                return [
-                    self._create_signal(
-                        symbol=symbol,
-                        direction=SignalDirection.SHORT,
-                        confidence=0.70,
-                        strength=SignalStrength.WEAK,
-                        features=[
-                            SignalFeature(
-                                name="trend_fallback",
-                                value=str(price_change * Decimal("100")),
-                                weight=0.9,
-                                category="technical",
-                                description="Simple downward trend fallback",
-                            ),
-                        ],
-                        rationale="Price trended downward over available bars",
-                    )
-                ]
-            return []
         
         signals: List[Signal] = []
         
@@ -201,6 +155,13 @@ class MomentumEngine(BaseSignalEngine):
         if volume_signal:
             signals.append(volume_signal)
         
+        # Degraded mode: no indicator has a full lookback yet, fall back to the
+        # trend measured over the available window.
+        if len(bars) < min_bars and not signals:
+            trend_signal = self._check_short_window_trend(bars, symbol)
+            if trend_signal:
+                signals.append(trend_signal)
+        
         # Filter by cooldown
         filtered = self._apply_cooldown(signals, str(symbol))
         
@@ -208,6 +169,55 @@ class MomentumEngine(BaseSignalEngine):
             self._track_signal()
         
         return filtered
+    
+    def _check_short_window_trend(
+        self,
+        bars: List[OHLCV],
+        symbol: Symbol,
+    ) -> Optional[Signal]:
+        """Check net price trend when history is too short for the indicators.
+
+        Requires at least ``min_trend_bars`` bars so the window is still a
+        meaningful sample; below that no signal is produced.
+        """
+        config = self._indicator_config
+        
+        if len(bars) < config.min_trend_bars:
+            return None
+        
+        first_close = bars[0].close
+        last_close = bars[-1].close
+        if first_close == 0:
+            return None
+        
+        price_change = (last_close - first_close) / first_close
+        threshold = Decimal(str(config.trend_threshold))
+        
+        if price_change > threshold:
+            direction = SignalDirection.LONG
+            description = "Upward trend over available bars"
+        elif price_change < -threshold:
+            direction = SignalDirection.SHORT
+            description = "Downward trend over available bars"
+        else:
+            return None
+        
+        return self._create_signal(
+            symbol=symbol,
+            direction=direction,
+            confidence=0.70,
+            strength=SignalStrength.WEAK,
+            features=[
+                SignalFeature(
+                    name="short_window_trend",
+                    value=str(price_change * Decimal("100")),
+                    weight=0.9,
+                    category="technical",
+                    description=description,
+                ),
+            ],
+            rationale=f"{description} ({len(bars)} bars)",
+        )
     
     def _calculate_ema(self, prices: List[float], period: int) -> List[float]:
         """Calculate Exponential Moving Average."""
